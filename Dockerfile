@@ -108,12 +108,12 @@ ENV PIP_NO_INPUT=1
 
 CMD ["/start.sh"]
 
-# Stage 2: Final image — download 10Eros + LTX 2.3 ancillary models.
-# MODEL_VARIANT picks fp8 (29.6 GB, default) or bf16 (46.1 GB).
+# Stage 2: Final image — download vanilla Lightricks LTX-2.3 dev + ancillary models.
+# MODEL_VARIANT picks fp8 (quantized) or bf16 (full precision, default — max quality, no distillation).
 FROM base AS final
 
 ARG HUGGINGFACE_ACCESS_TOKEN
-ARG MODEL_VARIANT=fp8
+ARG MODEL_VARIANT=bf16
 
 WORKDIR /comfyui
 
@@ -124,25 +124,31 @@ RUN test "$MODEL_VARIANT" = "fp8" -o "$MODEL_VARIANT" = "bf16" || \
 # Create the model directory layout the workflow expects
 RUN mkdir -p \
     models/checkpoints \
-    models/loras \
     models/text_encoders \
     models/latent_upscale_models
 
 # All model repos below are public for the typical case. Lightricks/LTX-2.3 may
 # gate occasionally; pass HUGGINGFACE_ACCESS_TOKEN at build time if needed.
+#
+# NOTE: this is the vanilla Lightricks ltx-2.3-22b-dev checkpoint, not the
+# TenStrip/LTX2.3-10Eros merge the upstream repo used. The 10Eros checkpoint
+# bundled its own CLIP+VAE (no separate VAELoader node needed); the vanilla
+# dev checkpoint does NOT bundle those the same way. Your request workflow
+# JSON (exported from ComfyUI's "Save (API Format)") must include a separate
+# VAE loader node wired to the checkpoint's output — verify this on your Pod
+# before pointing real traffic at this worker. The distilled LoRA download
+# was also dropped since it's specific to the Sulphur-2 fine-tune, not
+# applicable to the full-precision vanilla dev model.
 RUN uv pip install "huggingface_hub[hf_xet]" && \
     HF_TOKEN="${HUGGINGFACE_ACCESS_TOKEN}" MODEL_VARIANT="${MODEL_VARIANT}" python -c "\
-import os, shutil; \
+import os; \
 from huggingface_hub import hf_hub_download; \
+import shutil; \
 token = os.environ.get('HF_TOKEN') or None; \
-variant = os.environ.get('MODEL_VARIANT', 'fp8'); \
-ckpt = '10Eros_v1_fp8_transformer.safetensors' if variant == 'fp8' else '10Eros_v1_bf16.safetensors'; \
+variant = os.environ.get('MODEL_VARIANT', 'bf16'); \
+ckpt = 'ltx-2.3-22b-dev-fp8.safetensors' if variant == 'fp8' else 'ltx-2.3-22b-dev.safetensors'; \
 \
-hf_hub_download(repo_id='TenStrip/LTX2.3-10Eros', filename=ckpt, local_dir='/comfyui/models/checkpoints', token=token); \
-\
-hf_hub_download(repo_id='SulphurAI/Sulphur-2-base', filename='distill_loras/ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors', local_dir='/tmp/sl', token=token); \
-shutil.move('/tmp/sl/distill_loras/ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors', '/comfyui/models/loras/ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors'); \
-shutil.rmtree('/tmp/sl', ignore_errors=True); \
+hf_hub_download(repo_id='Lightricks/LTX-2.3', filename=ckpt, local_dir='/comfyui/models/checkpoints', token=token); \
 \
 hf_hub_download(repo_id='Lightricks/LTX-2.3', filename='ltx-2.3-spatial-upscaler-x2-1.0.safetensors', local_dir='/comfyui/models/latent_upscale_models', token=token); \
 \

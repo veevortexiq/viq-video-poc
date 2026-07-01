@@ -1,12 +1,12 @@
 {
-  "title": "10Eros (LTX 2.3 i2v)",
-  "description": "Image-to-video generation with TenStrip's 10Eros — a layer-scaled merge of Sulphur-2 (LTX 2.3) optimized for i2v. Reference image pulled from R2, output uploaded back to R2. Available in fp8 (29.6 GB) and bf16 (46.1 GB) variants chosen at build time.",
+  "title": "LTX-2.3 dev (vanilla, i2v)",
+  "description": "Image-to-video generation with Lightricks' vanilla LTX-2.3 dev checkpoint (full precision, no fine-tune merge, no distillation). Reference image pulled from R2, output uploaded back to R2. Available in fp8 (~14 GB) and bf16 (27.1 GB, max quality, default) variants chosen at build time.",
   "type": "serverless",
   "category": "video",
   "iconUrl": "https://cpjrphpz3t5wbwfe.public.blob.vercel-storage.com/comfy-ui.png",
   "config": {
     "runsOn": "GPU",
-    "containerDiskInGb": 80,
+    "containerDiskInGb": 60,
     "gpuIds": "H100_80,A100_80",
     "gpuCount": 1,
     "allowedCudaVersions": ["12.9", "12.8"],

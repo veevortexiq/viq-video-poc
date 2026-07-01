@@ -1,16 +1,17 @@
-# 10Eros RunPod Worker (LTX 2.3 i2v)
+# LTX-2.3 RunPod Worker (vanilla dev, i2v)
 
-Image-to-video generation with [TenStrip/LTX2.3-10Eros](https://huggingface.co/TenStrip/LTX2.3-10Eros) — a layer-scaled merge of [Sulphur-2](https://huggingface.co/SulphurAI/Sulphur-2-base) (LTX 2.3 architecture) optimized for image-to-video. Reference image is pulled from a Cloudflare R2 bucket; the resulting MP4 is uploaded back to R2 and returned as a 7-day presigned URL.
+Forked from [10eros-runpod-worker](https://github.com/Jmendapara/10eros-runpod-worker). Image-to-video generation with the vanilla [Lightricks/LTX-2.3](https://huggingface.co/Lightricks/LTX-2.3) `dev` checkpoint — full precision, no fine-tune merge, no distillation LoRA. Reference image is pulled from a Cloudflare R2 bucket; the resulting MP4 is uploaded back to R2 and returned as a 7-day presigned URL.
 
 ## What's included
 
 This image bakes in everything the i2v workflow needs — no cold-start downloads:
 
 - ComfyUI + the `ComfyUI-LTXVideo` custom node
-- 10Eros checkpoint (CLIP + VAE bundled): `fp8` (29.6 GB) **or** `bf16` (46.1 GB), chosen at build time via the `MODEL_VARIANT` build arg
+- `ltx-2.3-22b-dev` checkpoint: `fp8` (~14 GB) **or** `bf16` (27.1 GB, max quality — default), chosen at build time via the `MODEL_VARIANT` build arg
 - Gemma 12B fp4 text encoder (~6.5 GB)
-- LTX 2.3 distill LoRA (~1 GB) for fast 6–8 step inference
 - LTX 2.3 spatial upscaler (~1 GB)
+
+**Note:** unlike the upstream 10Eros checkpoint, this vanilla checkpoint does NOT bundle its own CLIP/VAE — your workflow JSON needs a separate VAE loader node. Test on a Pod before real traffic.
 
 ## Required configuration
 

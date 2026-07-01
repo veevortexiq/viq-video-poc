@@ -1,6 +1,6 @@
-# 10eros-runpod-worker
+# ltx23-runpod-worker
 
-RunPod serverless worker for [TenStrip/LTX2.3-10Eros](https://huggingface.co/TenStrip/LTX2.3-10Eros) — a layer-scaled merge of [Sulphur-2](https://huggingface.co/SulphurAI/Sulphur-2-base) (LTX 2.3 architecture), optimized for **image-to-video** generation.
+Forked from [10eros-runpod-worker](https://github.com/Jmendapara/10eros-runpod-worker). RunPod serverless worker for the vanilla [Lightricks/LTX-2.3](https://huggingface.co/Lightricks/LTX-2.3) `dev` checkpoint (full precision, no distillation, no fine-tune merge) — swapped in place of the upstream repo's `TenStrip/LTX2.3-10Eros` merge.
 
 The worker accepts a ComfyUI workflow + a Cloudflare R2 reference-image key, runs i2v inference, and uploads the resulting MP4 back to R2 as a 7-day presigned URL.
 
@@ -8,31 +8,30 @@ The worker accepts a ComfyUI workflow + a Cloudflare R2 reference-image key, run
 
 | Path | Source | fp8 size | bf16 size |
 |---|---|---|---|
-| `models/checkpoints/10Eros_v1_<variant>.safetensors` | `TenStrip/LTX2.3-10Eros` | 29.6 GB | 46.1 GB |
+| `models/checkpoints/ltx-2.3-22b-dev<-fp8>.safetensors` | `Lightricks/LTX-2.3` | ~14 GB | 27.1 GB |
 | `models/text_encoders/gemma_3_12B_it_fp4_mixed.safetensors` | `Comfy-Org/ltx-2` | ~6.5 GB | ~6.5 GB |
 | `models/latent_upscale_models/ltx-2.3-spatial-upscaler-x2-1.0.safetensors` | `Lightricks/LTX-2.3` | ~1 GB | ~1 GB |
-| `models/loras/ltx-2.3-22b-distilled-lora-1.1_fro90_ceil72_condsafe.safetensors` | `SulphurAI/Sulphur-2-base` | ~1 GB | ~1 GB |
-| **Total** | | **~37 GB** | **~54 GB** |
+| **Total** | | **~22 GB** | **~35 GB** |
 
 Plus ComfyUI itself (with the `ComfyUI-LTXVideo` custom node).
 
-The 10Eros checkpoint bundles its own CLIP and VAE — no separate VAELoader needed. Workflows just use a single `CheckpointLoaderSimple`.
+**IMPORTANT — unlike the upstream 10Eros checkpoint, the vanilla `ltx-2.3-22b-dev` checkpoint does NOT bundle its own CLIP and VAE.** The upstream repo's workflows used a single `CheckpointLoaderSimple` because 10Eros bundled everything. Your request workflow JSON must include a **separate VAE loader node** wired to the checkpoint's output — verify this works by testing the workflow interactively in ComfyUI on a Pod before pointing real traffic at this serverless endpoint. The distilled LoRA the upstream repo baked in (`ltx-2.3-22b-distilled-lora-1.1...`) has also been dropped entirely — it was specific to the Sulphur-2 fine-tune's distillation and doesn't apply to the full-precision vanilla dev model.
 
 ## Variants — fp8 or bf16
 
-The Dockerfile takes a `MODEL_VARIANT` build arg:
+The Dockerfile takes a `MODEL_VARIANT` build arg (default changed to `bf16` — full precision, max quality, no quantization):
 
-- **`fp8`** (default) — `10Eros_v1_fp8_transformer.safetensors`, 29.6 GB. Fits comfortably on H100 80 GB or A100 80 GB.
-- **`bf16`** — `10Eros_v1_bf16.safetensors`, 46.1 GB. Higher precision; recommend H100 80 GB or RTX PRO 6000 96 GB. Tight on A100 80 GB at higher resolutions.
+- **`bf16`** (default) — `ltx-2.3-22b-dev.safetensors`, 27.1 GB. Recommend RTX A6000 48 GB, RTX PRO 6000 96 GB, or better for headroom alongside the text encoder + upscaler.
+- **`fp8`** — `ltx-2.3-22b-dev-fp8.safetensors`, ~14 GB. Fits comfortably on 24GB cards (RTX 4090/3090). Minor quality trade-off per Lightricks' own claim.
 
 Build both as separate images (the variant is fixed at build time — the file is too large to swap at request time) and deploy as two RunPod endpoints if you want to A/B compare quality:
 
 ```bash
-MODEL_VARIANT=fp8  IMAGE_TAG=jmendapara/10eros-runpod-worker:latest bash scripts/build-on-pod.sh
-# → pushes jmendapara/10eros-runpod-worker:latest-fp8
+MODEL_VARIANT=bf16 IMAGE_TAG=<your-dockerhub-user>/ltx23-runpod-worker:latest bash scripts/build-on-pod.sh
+# → pushes <your-dockerhub-user>/ltx23-runpod-worker:latest-bf16
 
-MODEL_VARIANT=bf16 IMAGE_TAG=jmendapara/10eros-runpod-worker:latest bash scripts/build-on-pod.sh
-# → pushes jmendapara/10eros-runpod-worker:latest-bf16
+MODEL_VARIANT=fp8  IMAGE_TAG=<your-dockerhub-user>/ltx23-runpod-worker:latest bash scripts/build-on-pod.sh
+# → pushes <your-dockerhub-user>/ltx23-runpod-worker:latest-fp8
 ```
 
 The build script auto-suffixes the tag with the variant if it isn't already there.
@@ -175,9 +174,9 @@ This bypasses the RunPod handler, the WebSocket layer, and the R2 round-trip ent
 
 1. Push the image with `scripts/build-on-pod.sh`.
 2. Create a serverless endpoint at https://www.runpod.io/console/serverless using the pushed image tag.
-3. Configure GPU + container disk:
-   - **fp8**: H100 80 GB or A100 80 GB. Container disk: 80 GB.
-   - **bf16**: H100 80 GB or RTX PRO 6000 96 GB. Container disk: 120 GB.
+3. Configure GPU + container disk (sizes smaller than upstream — this checkpoint is ~27GB vs 10Eros's ~46GB):
+   - **fp8** (~14 GB checkpoint): RTX 4090/3090 24 GB, or bigger. Container disk: 50 GB.
+   - **bf16** (27.1 GB checkpoint, max quality, no quantization): RTX A6000 48 GB or RTX PRO 6000 96 GB — does NOT fit 24GB cards unquantized. Container disk: 60 GB.
 4. Set `Min Workers=0`, `Max Workers=1` to start.
 5. Add the four R2 env vars listed above.
 6. Send a request with a real R2 key.
